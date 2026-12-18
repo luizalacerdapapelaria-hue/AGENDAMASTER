@@ -1,5 +1,5 @@
 {
-  "version": "2.0.5",
-  "releaseDate": "2026-11-14",
-  "notes": "Precisão milimétrica nas bordas de tabelas e calendários sem arestas no PDF e correção definitiva das linhas avulsas."
+  "version": "2.0.6",
+  "releaseDate": "2026-12-17",
+  "notes": "Sequenciamento automático ao duplicar, colar e copiar entre páginas (Esquerda/Direita e Frente/Verso) em todos os modelos de projeto."
 }

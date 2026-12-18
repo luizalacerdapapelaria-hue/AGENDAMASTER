@@ -13,6 +13,7 @@ import { NOTEBOOK_TEMPLATES, DEVOTIONAL_TEMPLATES } from './templates/extraTempl
 import { buildStandardAgendaConfig, STANDARD_HALF_PAGE_TOP_ELEMENTS, STANDARD_HALF_PAGE_BOTTOM_ELEMENTS, cloneElementWithNewId } from './templates/standardAgendaTemplate';
 import { LAYOUT_LIBRARY, LayoutLibraryItem, resolveLayoutLibraryConfig } from './templates/layoutLibrary';
 import { DEFAULT_WEEKEND_TRANSITION_CONFIG } from '../../core/logic/weekendTransition';
+import { cloneElementsDeep } from '../../core/logic/sequenceHelper';
 
 interface InitialSetupProps {
   onComplete: (config: Partial<AgendaConfig>) => void;
@@ -969,8 +970,8 @@ export const InitialSetup: React.FC<InitialSetupProps> = ({ onComplete, userEmai
               elementsBottom: isPureBlankSelected ? [] : stdConfig.elementsBottom,
               elementsWeeklyLeft: finalWeeklyLeft,
               elementsWeeklyRight: finalWeeklyRight,
-              elementsWeeklyVersoLeft: customVerso ? (finalWeeklyLeft?.map(el => ({ ...el, id: 'wvl_' + Math.random().toString(36).substring(2, 9) })) || []) : undefined,
-              elementsWeeklyVersoRight: customVerso ? (finalWeeklyRight?.map(el => ({ ...el, id: 'wvr_' + Math.random().toString(36).substring(2, 9) })) || []) : undefined,
+              elementsWeeklyVersoLeft: customVerso ? cloneElementsDeep(finalWeeklyLeft || [], 'wvl_') : undefined,
+              elementsWeeklyVersoRight: customVerso ? cloneElementsDeep(finalWeeklyRight || [], 'wvr_') : undefined,
               startMonthOnRightPage,
               includeMonthlyDividers: isPureBlankSelected ? false : includeMonthlyDividers,
               includeMonthlyIntroPages: isPureBlankSelected ? false : includeMonthlyIntroPages,
@@ -989,11 +990,11 @@ export const InitialSetup: React.FC<InitialSetupProps> = ({ onComplete, userEmai
       if (layoutTypeChanged) {
           if (layoutType === '2_per_page') {
               elements = isPermanent
-                  ? PERMANENT_2DPP_TOP.map(el => ({ ...el, id: Math.random().toString(36).substr(2, 9) }))
+                  ? cloneElementsDeep(PERMANENT_2DPP_TOP)
                   : STANDARD_HALF_PAGE_TOP_ELEMENTS.map(el => cloneElementWithNewId(el, year));
           } else if (layoutType === '1_per_page') {
               elements = isPermanent
-                  ? DAILY_PERMANENT.map(el => ({ ...el, id: Math.random().toString(36).substr(2, 9) }))
+                  ? cloneElementsDeep(DAILY_PERMANENT)
                   : elements;
           }
       }
@@ -1035,7 +1036,7 @@ export const InitialSetup: React.FC<InitialSetupProps> = ({ onComplete, userEmai
           elementsVerso: customVerso
             ? ((baseDefaults?.elementsVerso && baseDefaults.elementsVerso.length > 0 && !layoutTypeChanged)
                 ? baseDefaults.elementsVerso
-                : elements.map(el => ({ ...el, id: 'verso_' + Math.random().toString(36).substring(2, 9) })))
+                : cloneElementsDeep(elements, 'verso_'))
             : undefined,
           layoutType: isPermanent && layoutType === '1_per_page_weekend_shared' ? '1_per_page' : layoutType,
           weeklyStartMode: baseDefaults?.weeklyStartMode ?? 'full_week',
@@ -1051,14 +1052,14 @@ export const InitialSetup: React.FC<InitialSetupProps> = ({ onComplete, userEmai
           elementsTop: isPermanent
               ? (baseDefaults?.elementsTop && baseDefaults.elementsTop.length > 0
                   ? baseDefaults.elementsTop
-                  : PERMANENT_2DPP_TOP.map(el => ({ ...el, id: Math.random().toString(36).substr(2, 9) })))
+                  : cloneElementsDeep(PERMANENT_2DPP_TOP))
               : (baseDefaults?.elementsTop && baseDefaults.elementsTop.length > 0
                   ? baseDefaults.elementsTop
                   : (layoutType === '2_per_page' ? STANDARD_HALF_PAGE_TOP_ELEMENTS.map(el => cloneElementWithNewId(el, year)) : undefined)),
           elementsBottom: isPermanent
               ? (baseDefaults?.elementsBottom && baseDefaults.elementsBottom.length > 0
                   ? baseDefaults.elementsBottom
-                  : PERMANENT_2DPP_BOTTOM.map(el => ({ ...el, id: Math.random().toString(36).substr(2, 9) })))
+                  : cloneElementsDeep(PERMANENT_2DPP_BOTTOM))
               : (baseDefaults?.elementsBottom && baseDefaults.elementsBottom.length > 0
                   ? baseDefaults.elementsBottom
                   : (layoutType === '2_per_page' ? STANDARD_HALF_PAGE_BOTTOM_ELEMENTS.map(el => cloneElementWithNewId(el, year)) : undefined)),
@@ -1067,12 +1068,12 @@ export const InitialSetup: React.FC<InitialSetupProps> = ({ onComplete, userEmai
           elementsWeeklyVersoLeft: customVerso
               ? ((baseDefaults?.elementsWeeklyVersoLeft && baseDefaults.elementsWeeklyVersoLeft.length > 0 && !layoutTypeChanged)
                   ? baseDefaults.elementsWeeklyVersoLeft
-                  : (elementsWeeklyLeft?.map(el => ({ ...el, id: 'wvl_' + Math.random().toString(36).substring(2, 9) })) || []))
+                  : cloneElementsDeep(elementsWeeklyLeft || [], 'wvl_'))
               : undefined,
           elementsWeeklyVersoRight: customVerso
               ? ((baseDefaults?.elementsWeeklyVersoRight && baseDefaults.elementsWeeklyVersoRight.length > 0 && !layoutTypeChanged)
                   ? baseDefaults.elementsWeeklyVersoRight
-                  : (elementsWeeklyRight?.map(el => ({ ...el, id: 'wvr_' + Math.random().toString(36).substring(2, 9) })) || []))
+                  : cloneElementsDeep(elementsWeeklyRight || [], 'wvr_'))
               : undefined,
           startMonthOnRightPage,
           includeMonthlyDividers,

@@ -133,26 +133,26 @@ export const PlaceholderElement: React.FC<BaseElementProps> = ({ element, dayDat
         );
     };
 
+    const baseMonth = d.month >= 0 ? d.month : 0;
+    const rawMonth = baseMonth + (style?.monthOffset || 0);
+    const extraYearsFromMonth = Math.floor(rawMonth / 12);
+    const effectiveMonth = ((rawMonth % 12) + 12) % 12;
+    const effectiveYear = (d.year || currentYear) + (style?.yearOffset || 0) + extraYearsFromMonth;
+
     switch (effectiveType) {
         case 'day_number': return renderContent(d.dayOfMonth > 0 ? String(d.dayOfMonth).padStart(2, '0') : '');
-        case 'month_name': return renderContent(getMonthName(d.month, style?.nameFormat));
-        case 'month_number': {
-            const mVal = d.month >= 0 ? d.month + 1 : 1;
-            return renderContent(String(mVal).padStart(2, '0'));
-        }
+        case 'month_name': return renderContent(getMonthName(effectiveMonth, style?.nameFormat));
+        case 'month_number': return renderContent(String(effectiveMonth + 1).padStart(2, '0'));
         case 'day_name': return renderContent(getDayName(d.dayOfWeek, style?.nameFormat));
-        case 'year': return renderContent((d.year || currentYear) + (style?.yearOffset || 0));
+        case 'year': return renderContent(effectiveYear);
         case 'date_placeholder': {
             const variant = style?.variant || 'day_number';
             switch (variant) {
                 case 'day_number': return renderContent(d.dayOfMonth > 0 ? String(d.dayOfMonth).padStart(2, '0') : '');
                 case 'day_name': return renderContent(getDayName(d.dayOfWeek, style?.nameFormat));
-                case 'month_name': return renderContent(getMonthName(d.month, style?.nameFormat));
-                case 'month_number': {
-                    const mVal = d.month >= 0 ? d.month + 1 : 1;
-                    return renderContent(String(mVal).padStart(2, '0'));
-                }
-                case 'year': return renderContent((d.year || currentYear) + (style?.yearOffset || 0));
+                case 'month_name': return renderContent(getMonthName(effectiveMonth, style?.nameFormat));
+                case 'month_number': return renderContent(String(effectiveMonth + 1).padStart(2, '0'));
+                case 'year': return renderContent(effectiveYear);
                 default: return renderContent(d.dayOfMonth > 0 ? String(d.dayOfMonth).padStart(2, '0') : '');
             }
         }

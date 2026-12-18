@@ -47,6 +47,7 @@ import { NOTEBOOK_TEMPLATES, DEVOTIONAL_TEMPLATES } from './templates/extraTempl
 import { LAYOUT_LIBRARY, resolveLayoutLibraryConfig } from './templates/layoutLibrary';
 import { buildStandardAgendaConfig, STANDARD_HALF_PAGE_TOP_ELEMENTS, STANDARD_HALF_PAGE_BOTTOM_ELEMENTS, cloneElementWithNewId } from './templates/standardAgendaTemplate';
 import { PERMANENT_2DPP_TOP, PERMANENT_2DPP_BOTTOM } from './templates/dailyTemplates';
+import { cloneElementsDeep, computeEffectiveDayIndices, copyWeeklyPageElements, getWeeklyPageDaySequence, sequenceClonedElements } from '../../core/logic/sequenceHelper';
 import { 
   Calendar, LogOut, Moon, Type, CalendarRange,
   Trash2, Move, AlignLeft, AlignCenter, AlignRight, AlignJustify, Layout,
@@ -1469,40 +1470,19 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, initialConfig, onLog
       pushHistory();
       
       const activeList = getActiveElements();
-      const newElements: LayoutElement[] = [];
-      const groupMapping = new Map<string, string>();
-      
-      clipboard.forEach(element => {
-          const newId = Math.random().toString(36).substring(2, 11);
-          let newGroupId = element.groupId;
-          
-          if (element.groupId) {
-              if (!groupMapping.has(element.groupId)) {
-                  groupMapping.set(element.groupId, Math.random().toString(36).substring(2, 11));
-              }
-              newGroupId = groupMapping.get(element.groupId);
-          }
-
-          // Use clean, independent copies of each copied element
-          newElements.push({
-              ...JSON.parse(JSON.stringify(element)),
-              id: newId,
-              groupId: newGroupId,
-              x: Math.min(95, element.x + 5),
-              y: Math.min(95, element.y + 5),
-              zIndex: activeList.length + newElements.length + 1
-          });
+      const newElements = sequenceClonedElements(clipboard, activeList, {
+          layoutType: config.layoutType,
+          editMode,
+          viewMode: editorViewMode,
+          startOfWeekDay: config.startOfWeekDay ?? 1,
+          mode: 'paste'
       });
 
       updateActiveElements([...activeList, ...newElements]);
       setSelectedIds(newElements.map(el => el.id));
 
-      // Cascade the coordinates inside clipboard so next Ctrl+V staggers automatically!
-      const nextClipboard = clipboard.map(el => ({
-          ...el,
-          x: Math.min(95, el.x + 5),
-          y: Math.min(95, el.y + 5)
-      }));
+      // Cascade coordinates & sequenced metadata inside clipboard so next Ctrl+V continues cleanly
+      const nextClipboard = newElements.map(el => JSON.parse(JSON.stringify(el)));
       setInternalClipboard(nextClipboard);
       try {
           localStorage.setItem('agenda_master_internal_clipboard', JSON.stringify(nextClipboard));
@@ -4828,7 +4808,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, initialConfig, onLog
       // Se prompt for cancelado explicitamente ou bloqueado por política de sandbox do navegador, não abortar silently
       const finalName = (templateName && templateName.trim()) ? templateName.trim() : defaultName;
 
-      const cloneEl = (el: LayoutElement) => ({ ...el, id: Math.random().toString(36).substr(2, 9) });
+      const cloneList = (list: LayoutElement[]) => cloneElementsDeep(list);
       const activeElements = config.elements || [];
       const newTemplate: CustomTemplateItem = {
           id: 'miolo-' + Math.random().toString(36).substr(2, 9),
@@ -4838,21 +4818,21 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, initialConfig, onLog
           projectType: config.projectType,
           isPermanent: config.isPermanent,
           customVerso: config.customVerso,
-          elements: activeElements.map(cloneEl),
-          elementsVerso: config.elementsVerso ? config.elementsVerso.map(cloneEl) : undefined,
-          elementsWeeklyLeft: config.elementsWeeklyLeft ? config.elementsWeeklyLeft.map(cloneEl) : undefined,
-          elementsWeeklyRight: config.elementsWeeklyRight ? config.elementsWeeklyRight.map(cloneEl) : undefined,
-          elementsWeeklyVersoLeft: config.elementsWeeklyVersoLeft ? config.elementsWeeklyVersoLeft.map(cloneEl) : undefined,
-          elementsWeeklyVersoRight: config.elementsWeeklyVersoRight ? config.elementsWeeklyVersoRight.map(cloneEl) : undefined,
-          elementsTop: config.elementsTop ? config.elementsTop.map(cloneEl) : undefined,
-          elementsBottom: config.elementsBottom ? config.elementsBottom.map(cloneEl) : undefined,
-          elementsSaturday: config.elementsSaturday ? config.elementsSaturday.map(cloneEl) : undefined,
-          elementsSunday: config.elementsSunday ? config.elementsSunday.map(cloneEl) : undefined,
-          elementsWeekendTransition: config.elementsWeekendTransition ? config.elementsWeekendTransition.map(cloneEl) : undefined,
+          elements: cloneList(activeElements),
+          elementsVerso: config.elementsVerso ? cloneList(config.elementsVerso) : undefined,
+          elementsWeeklyLeft: config.elementsWeeklyLeft ? cloneList(config.elementsWeeklyLeft) : undefined,
+          elementsWeeklyRight: config.elementsWeeklyRight ? cloneList(config.elementsWeeklyRight) : undefined,
+          elementsWeeklyVersoLeft: config.elementsWeeklyVersoLeft ? cloneList(config.elementsWeeklyVersoLeft) : undefined,
+          elementsWeeklyVersoRight: config.elementsWeeklyVersoRight ? cloneList(config.elementsWeeklyVersoRight) : undefined,
+          elementsTop: config.elementsTop ? cloneList(config.elementsTop) : undefined,
+          elementsBottom: config.elementsBottom ? cloneList(config.elementsBottom) : undefined,
+          elementsSaturday: config.elementsSaturday ? cloneList(config.elementsSaturday) : undefined,
+          elementsSunday: config.elementsSunday ? cloneList(config.elementsSunday) : undefined,
+          elementsWeekendTransition: config.elementsWeekendTransition ? cloneList(config.elementsWeekendTransition) : undefined,
           weekendTransitionContentType: config.weekendTransitionContentType,
           background: config.background,
           ...(config.fillerPageContent !== undefined ? { fillerPageContent: config.fillerPageContent } : {}),
-          ...(config.fillerPageElements !== undefined ? { fillerPageElements: config.fillerPageElements.map(cloneEl) } : {}),
+          ...(config.fillerPageElements !== undefined ? { fillerPageElements: cloneList(config.fillerPageElements) } : {}),
           ...(config.fillerPageBackground !== undefined ? { fillerPageBackground: config.fillerPageBackground } : {}),
           createdAt: new Date().toISOString()
       };
@@ -4874,13 +4854,12 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, initialConfig, onLog
       }
       
       const finalName = (templateName && templateName.trim()) ? templateName.trim() : page.name;
-      const cloneEl = (el: LayoutElement) => ({ ...el, id: Math.random().toString(36).substr(2, 9) });
 
       const newTemplate: CustomTemplateItem = {
           id: 'custom-' + Math.random().toString(36).substr(2, 9),
           name: finalName,
           templateType: type,
-          elements: (page.elements || []).map(cloneEl),
+          elements: cloneElementsDeep(page.elements || []),
           background: page.background,
           createdAt: new Date().toISOString()
       };
@@ -6417,19 +6396,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, initialConfig, onLog
     const isHoliday = type === 'holiday';
 
     if ((isDayNumber || isDayName || isDayBox || isHoliday) && styleOverride.dayIndex === undefined) {
-        if (config.layoutType.startsWith('weekly')) {
-            const isRight = editorViewMode === 'weekly_right';
-            const startDay = config.startOfWeekDay ?? 1;
-            let pageDays: number[];
-            if (config.layoutType === 'weekly_vertical' || config.layoutType === 'weekly_horizontal') {
-                if (startDay === 0) {
-                    pageDays = isRight ? [4, 5, 6] : [0, 1, 2, 3];
-                } else {
-                    pageDays = isRight ? [4, 5, 6, 0] : [1, 2, 3];
-                }
-            } else {
-                pageDays = startDay === 0 ? [0, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6, 0];
-            }
+        if (editMode === 'daily' && config.layoutType.startsWith('weekly')) {
+            const { pageDays } = getWeeklyPageDaySequence(config.layoutType, editorViewMode, config.startOfWeekDay ?? 1);
 
             const existingNumberDays = new Set(
                 activeList
@@ -7093,83 +7061,17 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, initialConfig, onLog
     }
     
     const elementsToDuplicate = activeList.filter(el => idsToDuplicate.includes(el.id));
-    const newElements: LayoutElement[] = [];
-    const groupMapping = new Map<string, string>();
-    
-    elementsToDuplicate.forEach(element => {
-        const newId = Math.random().toString(36).substring(2, 11);
-        let newGroupId = element.groupId;
-        
-        if (element.groupId) {
-            if (!groupMapping.has(element.groupId)) {
-                groupMapping.set(element.groupId, Math.random().toString(36).substring(2, 11));
-            }
-            newGroupId = groupMapping.get(element.groupId);
-        }
+    if (elementsToDuplicate.length === 0) return;
 
-        const cloned: LayoutElement = JSON.parse(JSON.stringify(element));
+    pushHistory();
 
-        // Se for elemento de data em layout semanal, avançar para o próximo dia na sequência
-        const isDateElem = ['day_number', 'day_name', 'planner_day_box', 'holiday'].includes(element.type) ||
-                           (element.type === 'date_placeholder' && ['day_number', 'day_name'].includes(element.style.variant || 'day_number'));
-        
-        if (isDateElem && config.layoutType.startsWith('weekly')) {
-            const isRight = editorViewMode === 'weekly_right';
-            const startDay = config.startOfWeekDay ?? 1;
-            let pageDays: number[];
-            if (config.layoutType === 'weekly_vertical' || config.layoutType === 'weekly_horizontal') {
-                pageDays = isRight ? (startDay === 0 ? [4, 5, 6] : [4, 5, 6, 0]) : (startDay === 0 ? [0, 1, 2, 3] : [1, 2, 3]);
-            } else {
-                pageDays = startDay === 0 ? [0, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6, 0];
-            }
-            const currentDay = element.type === 'planner_day_box' ? (element.style.plannerDayBox?.dayIndex ?? element.style.dayIndex ?? pageDays[0]) : (element.style.dayIndex ?? pageDays[0]);
-            const currIdx = pageDays.indexOf(currentDay);
-            const nextDay = currIdx !== -1 && currIdx + 1 < pageDays.length ? pageDays[currIdx + 1] : ((currentDay + 1) % 7);
-            
-            cloned.style.dayIndex = nextDay;
-            if (cloned.type === 'planner_day_box') {
-                cloned.style.plannerDayBox = {
-                    contentStyle: cloned.style.plannerDayBox?.contentStyle || 'lines',
-                    ...(cloned.style.plannerDayBox || {}),
-                    dayIndex: nextDay
-                };
-            }
-        } else if (isDateElem) {
-            // Em agendas não-semanais, duplicação avança a sequência numérica para o próximo dia (ex: 2º dia, 3º dia, etc.)
-            const sameTypeElems = activeList.filter(el => 
-                (element.type === 'day_number' && (el.type === 'day_number' || (el.type === 'date_placeholder' && (!el.style.variant || el.style.variant === 'day_number')))) ||
-                (element.type === 'day_name' && (el.type === 'day_name' || (el.type === 'date_placeholder' && el.style.variant === 'day_name'))) ||
-                (element.type === 'planner_day_box' && el.type === 'planner_day_box') ||
-                el.type === element.type
-            );
-            const usedIndices = sameTypeElems.map(el => el.type === 'planner_day_box' ? (el.style.plannerDayBox?.dayIndex ?? el.style.dayIndex ?? 0) : (el.style.dayIndex ?? 0));
-            const currentIdx = element.type === 'planner_day_box' ? (element.style.plannerDayBox?.dayIndex ?? element.style.dayIndex ?? 0) : (element.style.dayIndex ?? 0);
-            let nextDay = currentIdx + 1;
-            while (usedIndices.includes(nextDay)) {
-                nextDay++;
-            }
-            cloned.style.dayIndex = nextDay;
-            if (cloned.type === 'planner_day_box') {
-                cloned.style.plannerDayBox = {
-                    contentStyle: cloned.style.plannerDayBox?.contentStyle || 'lines',
-                    ...(cloned.style.plannerDayBox || {}),
-                    dayIndex: nextDay
-                };
-            }
-            if (element.y + 25 <= 88) {
-                cloned.y = element.y + 25;
-            }
-        }
-
-        newElements.push({
-            ...cloned,
-            id: newId,
-            groupId: newGroupId,
-            name: `${element.name || element.type} (Cópia)`,
-            x: Math.min(95, element.x + 2),
-            y: Math.min(95, element.y + 2),
-            zIndex: activeList.length + newElements.length + 1
-        });
+    const newElements = sequenceClonedElements(elementsToDuplicate, activeList, {
+        layoutType: config.layoutType,
+        editMode,
+        viewMode: editorViewMode,
+        startOfWeekDay: config.startOfWeekDay ?? 1,
+        mode: 'duplicate',
+        nameSuffix: ' (Cópia)'
     });
 
     if (newElements.length === 0) return;
@@ -10307,160 +10209,17 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, initialConfig, onLog
   };
 
   const getEffectiveDayIndices = useCallback((elements: LayoutElement[], templateType?: string) => {
-    // Encontrar elementos que mostram partes da data
-    const dateElements = elements.filter(el => 
-        ['date_placeholder', 'day_number', 'day_name', 'month_name', 'month_number', 'year', 'holiday', 'moon', 'permanent_day_header', 'planner_day_box'].includes(el.type)
-    );
+    const isWeeklyContext =
+      config.layoutType.startsWith('weekly') &&
+      (templateType ? !['intro', 'cover'].includes(templateType) : editMode === 'daily');
 
-    if (dateElements.length === 0) return {};
-
-    // Verificar se é layout semanal (que usa dayIndex como dia da semana 0-6)
-    const isWeekly = config.layoutType.startsWith('weekly');
-    if (isWeekly) {
-        // Obter os dias esperados para esta página
-        const isRight = templateType === 'weekly_right' || templateType === 'weekly_verso_right' || (!templateType && (editorViewMode === 'weekly_right' || editorViewMode === 'weekly_verso_right'));
-        const startDay = config.startOfWeekDay ?? 1;
-        let pageDaysSequence: number[];
-        
-        if (config.layoutType === 'weekly_vertical' || config.layoutType === 'weekly_horizontal') {
-            if (startDay === 0) {
-                pageDaysSequence = isRight ? [4, 5, 6] : [0, 1, 2, 3];
-            } else {
-                pageDaysSequence = isRight ? [4, 5, 6, 0] : [1, 2, 3];
-            }
-        } else {
-            pageDaysSequence = startDay === 0 ? [0, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6, 0];
-        }
-
-        // Verificar se todos os elementos com data têm índices definidos E distintos
-        const explicitIndices = dateElements.map(el => {
-            return el.type === 'planner_day_box' 
-                ? (el.style.plannerDayBox?.dayIndex ?? el.style.dayIndex) 
-                : el.style.dayIndex;
-        });
-        const definedExplicit = explicitIndices.filter((idx): idx is number => idx !== undefined);
-        const hasDistinctIndices = new Set(definedExplicit).size > 1;
-        const allExplicit = dateElements.length > 0 && definedExplicit.length === dateElements.length;
-
-        // Se todos têm índices explícitos e variados (ou é apenas 1 elemento com índice explícito):
-        if (allExplicit && (hasDistinctIndices || dateElements.length === 1)) {
-            const mapping: Record<string, number> = {};
-            elements.forEach(el => {
-                const day = el.type === 'planner_day_box' 
-                    ? (el.style.plannerDayBox?.dayIndex ?? el.style.dayIndex ?? 0) 
-                    : (el.style.dayIndex ?? 0);
-                mapping[el.id] = day;
-            });
-            return mapping;
-        }
-
-        // Caso contrário, auto-sequenciamento inteligente para Planner Semanal:
-        // Ordenar os elementos pela posição visual na página
-        const sorted = [...dateElements].sort((a, b) => {
-            if (config.layoutType === 'weekly_vertical' || config.layoutType === 'weekly_one_page_vertical') {
-                if (Math.abs(a.x - b.x) < 8) return a.y - b.y;
-                return a.x - b.x;
-            }
-            if (Math.abs(a.y - b.y) < 6) return a.x - b.x;
-            return a.y - b.y;
-        });
-
-        const mapping: Record<string, number> = {};
-        let daySeqCursor = 0;
-        const seenTypesInDay = new Set<string>();
-
-        sorted.forEach(el => {
-            const explicit = el.type === 'planner_day_box' 
-                ? (el.style.plannerDayBox?.dayIndex ?? el.style.dayIndex) 
-                : el.style.dayIndex;
-
-            if (explicit !== undefined && hasDistinctIndices) {
-                mapping[el.id] = explicit;
-                return;
-            }
-
-            const typeKey = el.type === 'date_placeholder' ? (el.style.variant || 'day_number') : el.type;
-            if (seenTypesInDay.has(typeKey)) {
-                daySeqCursor = (daySeqCursor + 1) % pageDaysSequence.length;
-                seenTypesInDay.clear();
-            }
-
-            const assignedDay = pageDaysSequence[daySeqCursor] ?? pageDaysSequence[0];
-            mapping[el.id] = assignedDay;
-            seenTypesInDay.add(typeKey);
-        });
-
-        return mapping;
-    }
-
-    // Verificar se os números de dias têm índices explícitos variados e distintos (sem conflito/duplicidade)
-    const dayNumbers = dateElements.filter(el =>
-        el.type === 'day_number' || (el.type === 'date_placeholder' && (!el.style.variant || el.style.variant === 'day_number')) || el.type === 'planner_day_box'
-    );
-    const dayNumberIndices = dayNumbers.map(el => el.type === 'planner_day_box' ? (el.style.plannerDayBox?.dayIndex ?? el.style.dayIndex ?? 0) : (el.style.dayIndex ?? 0));
-    const hasDuplicateDayNumbers = dayNumbers.length > 1 && new Set(dayNumberIndices).size < dayNumbers.length;
-    const hasExplicitIndices = dateElements.some(el => el.style.dayIndex !== undefined && el.style.dayIndex !== 0);
-
-    // Se todos os números de dia já têm índices explícitos válidos e distintos entre si:
-    if (hasExplicitIndices && !hasDuplicateDayNumbers) {
-        const mapping: Record<string, number> = {};
-        elements.forEach(el => mapping[el.id] = el.type === 'planner_day_box' ? (el.style.plannerDayBox?.dayIndex ?? el.style.dayIndex ?? 0) : (el.style.dayIndex ?? 0));
-        return mapping;
-    }
-
-    // Auto-sequenciamento inteligente para múltiplos dias na mesma página (ex: 2, 3 ou mais dias):
-    // Ordenar pela posição visual: Topo para Baixo, depois Esquerda para Direita
-    const sorted = [...dateElements].sort((a, b) => {
-        if (Math.abs(a.y - b.y) < 3) return a.x - b.x;
-        return a.y - b.y;
+    return computeEffectiveDayIndices(elements, {
+      layoutType: config.layoutType,
+      viewMode: templateType || editorViewMode,
+      startOfWeekDay: config.startOfWeekDay ?? 1,
+      isWeeklyContext,
     });
-
-    const sortedDayNumbers = sorted.filter(el =>
-        el.type === 'day_number' || (el.type === 'date_placeholder' && (!el.style.variant || el.style.variant === 'day_number')) || el.type === 'planner_day_box'
-    );
-
-    const mapping: Record<string, number> = {};
-
-    // Se houver múltiplos números de dia (ex: 3 elementos número do dia), atribuir sequencialmente 0, 1, 2...
-    if (sortedDayNumbers.length > 1) {
-        sortedDayNumbers.forEach((dEl, idx) => {
-            mapping[dEl.id] = idx;
-        });
-
-        // Para os outros elementos de data (como dia da semana ou mês), parear com o número de dia mais próximo verticalmente
-        sorted.forEach(el => {
-            if (mapping[el.id] !== undefined) return;
-            let closestIdx = 0;
-            let minDistance = Infinity;
-            sortedDayNumbers.forEach((dEl, idx) => {
-                const dist = Math.abs(el.y - dEl.y);
-                if (dist < minDistance) {
-                    minDistance = dist;
-                    closestIdx = idx;
-                }
-            });
-            mapping[el.id] = closestIdx;
-        });
-
-        return mapping;
-    }
-
-    // Fallback padrão se não houver múltiplos day_numbers distintos:
-    let currentIdx = 0;
-    const seenTypes = new Set<string>();
-
-    sorted.forEach(el => {
-        const typeKey = el.type === 'date_placeholder' ? (el.style.variant || 'date_placeholder') : el.type;
-        if (seenTypes.has(typeKey)) {
-            currentIdx++;
-            seenTypes.clear();
-        }
-        mapping[el.id] = currentIdx;
-        seenTypes.add(typeKey);
-    });
-
-    return mapping;
-  }, [config.layoutType, config.startOfWeekDay, editorViewMode]);
+  }, [config.layoutType, config.startOfWeekDay, editorViewMode, editMode]);
 
   const getMaxDayIndex = (elements: LayoutElement[]) => {
       const indices = getEffectiveDayIndices(elements);
@@ -16113,20 +15872,37 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, initialConfig, onLog
                                         
                                         <button
                                             type="button"
-                                            title={editorViewMode === 'weekly_right' ? "Copiar todos os elementos da Página Direita para a Página Esquerda" : "Copiar todos os elementos da Página Esquerda para a Página Direita"}
+                                            title={editorViewMode === 'weekly_right' ? "Copiar todos os elementos da Página Direita para a Página Esquerda na sequência correta dos dias" : "Copiar todos os elementos da Página Esquerda para a Página Direita na sequência correta dos dias"}
                                             onClick={() => {
+                                                pushHistory();
                                                 if (editorViewMode === 'weekly_right') {
                                                     setConfig(prev => ({
                                                         ...prev,
-                                                        elementsWeeklyLeft: (prev.elementsWeeklyRight ?? prev.elements).map(el => ({ ...el, id: 'left_' + Math.random().toString(36).substring(2, 9) }))
+                                                        elementsWeeklyLeft: copyWeeklyPageElements(
+                                                            prev.elementsWeeklyRight ?? prev.elements,
+                                                            {
+                                                                direction: 'right_to_left',
+                                                                layoutType: prev.layoutType,
+                                                                startOfWeekDay: prev.startOfWeekDay ?? 1,
+                                                                idPrefix: 'left_'
+                                                            }
+                                                        )
                                                     }));
-                                                    setToastMessage("Elementos da Página Direita copiados para a Página Esquerda com sucesso!");
+                                                    setToastMessage("Elementos da Página Direita copiados para a Página Esquerda na sequência correta!");
                                                 } else {
                                                     setConfig(prev => ({
                                                         ...prev,
-                                                        elementsWeeklyRight: (prev.elementsWeeklyLeft ?? prev.elements).map(el => ({ ...el, id: 'right_' + Math.random().toString(36).substring(2, 9) }))
+                                                        elementsWeeklyRight: copyWeeklyPageElements(
+                                                            prev.elementsWeeklyLeft ?? prev.elements,
+                                                            {
+                                                                direction: 'left_to_right',
+                                                                layoutType: prev.layoutType,
+                                                                startOfWeekDay: prev.startOfWeekDay ?? 1,
+                                                                idPrefix: 'right_'
+                                                            }
+                                                        )
                                                     }));
-                                                    setToastMessage("Elementos da Página Esquerda copiados para a Página Direita com sucesso!");
+                                                    setToastMessage("Elementos da Página Esquerda copiados para a Página Direita na sequência correta!");
                                                 }
                                             }}
                                             className="px-2.5 py-1 text-[11px] font-medium text-indigo-600 hover:bg-indigo-50 border border-indigo-200 rounded-md transition-colors flex items-center gap-1 cursor-pointer"
@@ -16226,15 +16002,87 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, initialConfig, onLog
 
                                         <div className="h-4 w-px bg-gray-200 mx-1 hidden sm:block" />
 
+                                        <button
+                                            type="button"
+                                            title={(editorViewMode === 'weekly_right' || editorViewMode === 'weekly_verso_right')
+                                                ? "Copiar elementos da Página Direita para a Página Esquerda na sequência correta dos dias"
+                                                : "Copiar elementos da Página Esquerda para a Página Direita na sequência correta dos dias"}
+                                            onClick={() => {
+                                                pushHistory();
+                                                if (editorViewMode === 'weekly_verso_right') {
+                                                    setConfig(prev => ({
+                                                        ...prev,
+                                                        elementsWeeklyVersoLeft: copyWeeklyPageElements(
+                                                            prev.elementsWeeklyVersoRight ?? prev.elementsWeeklyRight ?? prev.elements,
+                                                            {
+                                                                direction: 'right_to_left',
+                                                                layoutType: prev.layoutType,
+                                                                startOfWeekDay: prev.startOfWeekDay ?? 1,
+                                                                idPrefix: 'wvl_'
+                                                            }
+                                                        )
+                                                    }));
+                                                    setToastMessage("Elementos da Direita (Verso) copiados para a Esquerda (Verso) na sequência correta!");
+                                                } else if (editorViewMode === 'weekly_verso_left' || editorViewMode === 'verso') {
+                                                    setConfig(prev => ({
+                                                        ...prev,
+                                                        elementsWeeklyVersoRight: copyWeeklyPageElements(
+                                                            prev.elementsWeeklyVersoLeft ?? prev.elementsWeeklyLeft ?? prev.elements,
+                                                            {
+                                                                direction: 'left_to_right',
+                                                                layoutType: prev.layoutType,
+                                                                startOfWeekDay: prev.startOfWeekDay ?? 1,
+                                                                idPrefix: 'wvr_'
+                                                            }
+                                                        )
+                                                    }));
+                                                    setToastMessage("Elementos da Esquerda (Verso) copiados para a Direita (Verso) na sequência correta!");
+                                                } else if (editorViewMode === 'weekly_right') {
+                                                    setConfig(prev => ({
+                                                        ...prev,
+                                                        elementsWeeklyLeft: copyWeeklyPageElements(
+                                                            prev.elementsWeeklyRight ?? prev.elements,
+                                                            {
+                                                                direction: 'right_to_left',
+                                                                layoutType: prev.layoutType,
+                                                                startOfWeekDay: prev.startOfWeekDay ?? 1,
+                                                                idPrefix: 'left_'
+                                                            }
+                                                        )
+                                                    }));
+                                                    setToastMessage("Elementos da Página Direita copiados para a Página Esquerda na sequência correta!");
+                                                } else {
+                                                    setConfig(prev => ({
+                                                        ...prev,
+                                                        elementsWeeklyRight: copyWeeklyPageElements(
+                                                            prev.elementsWeeklyLeft ?? prev.elements,
+                                                            {
+                                                                direction: 'left_to_right',
+                                                                layoutType: prev.layoutType,
+                                                                startOfWeekDay: prev.startOfWeekDay ?? 1,
+                                                                idPrefix: 'right_'
+                                                            }
+                                                        )
+                                                    }));
+                                                    setToastMessage("Elementos da Página Esquerda copiados para a Página Direita na sequência correta!");
+                                                }
+                                            }}
+                                            className="px-2.5 py-1 text-[11px] font-medium text-indigo-600 hover:bg-indigo-50 border border-indigo-200 rounded-md transition-colors flex items-center gap-1 cursor-pointer"
+                                        >
+                                            <Copy className="w-3 h-3" />
+                                            <span>{(editorViewMode === 'weekly_right' || editorViewMode === 'weekly_verso_right') ? 'Copiar para Esquerda' : 'Copiar para Direita'}</span>
+                                        </button>
+
                                         {/* Ações de cópia para customVerso */}
                                         <button
                                             type="button"
                                             title="Copiar elementos da Semana Frente (Págs 2 e 3) para a Semana Verso (Págs 4 e 5)"
                                             onClick={() => {
+                                                pushHistory();
                                                 setConfig(prev => ({
                                                     ...prev,
-                                                    elementsWeeklyVersoLeft: (prev.elementsWeeklyLeft ?? prev.elements).map(el => ({ ...el, id: 'wvl_' + Math.random().toString(36).substring(2, 9) })),
-                                                    elementsWeeklyVersoRight: (prev.elementsWeeklyRight ?? prev.elements).map(el => ({ ...el, id: 'wvr_' + Math.random().toString(36).substring(2, 9) }))
+                                                    elementsWeeklyVersoLeft: cloneElementsDeep(prev.elementsWeeklyLeft ?? prev.elements, 'wvl_'),
+                                                    elementsWeeklyVersoRight: cloneElementsDeep(prev.elementsWeeklyRight ?? prev.elements, 'wvr_')
                                                 }));
                                                 setToastMessage("Elementos da Frente (Págs 2 e 3) copiados para o Verso (Págs 4 e 5)!");
                                             }}
@@ -16248,10 +16096,11 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, initialConfig, onLog
                                             type="button"
                                             title="Copiar elementos da Semana Verso (Págs 4 e 5) para a Semana Frente (Págs 2 e 3)"
                                             onClick={() => {
+                                                pushHistory();
                                                 setConfig(prev => ({
                                                     ...prev,
-                                                    elementsWeeklyLeft: (prev.elementsWeeklyVersoLeft ?? prev.elementsWeeklyLeft ?? prev.elements).map(el => ({ ...el, id: 'wl_' + Math.random().toString(36).substring(2, 9) })),
-                                                    elementsWeeklyRight: (prev.elementsWeeklyVersoRight ?? prev.elementsWeeklyRight ?? prev.elements).map(el => ({ ...el, id: 'wr_' + Math.random().toString(36).substring(2, 9) }))
+                                                    elementsWeeklyLeft: cloneElementsDeep(prev.elementsWeeklyVersoLeft ?? prev.elementsWeeklyLeft ?? prev.elements, 'wl_'),
+                                                    elementsWeeklyRight: cloneElementsDeep(prev.elementsWeeklyVersoRight ?? prev.elementsWeeklyRight ?? prev.elements, 'wr_')
                                                 }));
                                                 setToastMessage("Elementos do Verso (Págs 4 e 5) copiados para a Frente (Págs 2 e 3)!");
                                             }}
@@ -16392,16 +16241,17 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, initialConfig, onLog
                                 <button
                                     title={editorViewMode === 'verso' ? "Copiar todos os elementos da Frente para o Verso" : "Copiar todos os elementos do Verso para a Frente"}
                                     onClick={() => {
+                                        pushHistory();
                                         if (editorViewMode === 'verso') {
                                             setConfig(prev => ({
                                                 ...prev,
-                                                elementsVerso: prev.elements.map(el => ({ ...el, id: 'verso_' + Math.random().toString(36).substring(2, 9) }))
+                                                elementsVerso: cloneElementsDeep(prev.elements, 'verso_')
                                             }));
                                             setToastMessage("Elementos da Frente copiados para o Verso com sucesso!");
                                         } else {
                                             setConfig(prev => ({
                                                 ...prev,
-                                                elements: (prev.elementsVerso || []).map(el => ({ ...el, id: 'recto_' + Math.random().toString(36).substring(2, 9) }))
+                                                elements: cloneElementsDeep(prev.elementsVerso || [], 'recto_')
                                             }));
                                             setToastMessage("Elementos do Verso copiados para a Frente com sucesso!");
                                         }
@@ -18102,48 +17952,83 @@ export const Dashboard: React.FC<DashboardProps> = ({ user, initialConfig, onLog
                                                                  <span className="text-[10px] font-bold text-gray-500 uppercase">Auto-espelhar em pág. pares</span>
                                                              </label>
                                                          </div>
-
-                                                         {['date_placeholder', 'day_number', 'day_name', 'month_name', 'month_number', 'year', 'holiday'].includes(selectedElement.type) && (
-                                                            <div className="pt-3 border-t border-gray-100">
-                                                                <h4 className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-3">
-                                                                    {config.layoutType.startsWith('weekly') ? 'Vínculo com o Dia' : 'Sequência do Dia'}
-                                                                </h4>
-                                                                <div className="space-y-2">
-                                                                    <label className="block text-[10px] font-bold text-gray-500 uppercase">
-                                                                        {config.layoutType.startsWith('weekly') ? 'Dia da Semana' : 'Ordem na Página (Offset)'}
-                                                                    </label>
-                                                                    
-                                                                    {config.layoutType.startsWith('weekly') ? (
-                                                                        <select 
-                                                                            value={selectedElement.style.dayIndex ?? 1} 
-                                                                            onChange={(e) => updateElementStyle(selectedElement.id, { dayIndex: parseInt(e.target.value) })} 
-                                                                            className="w-full text-xs p-1.5 border border-gray-200 rounded"
-                                                                        >
-                                                                            <option value={1}>Segunda-feira</option>
-                                                                            <option value={2}>Terça-feira</option>
-                                                                            <option value={3}>Quarta-feira</option>
-                                                                            <option value={4}>Quinta-feira</option>
-                                                                            <option value={5}>Sexta-feira</option>
-                                                                            <option value={6}>Sábado</option>
-                                                                            <option value={0}>Domingo</option>
-                                                                        </select>
-                                                                    ) : (
-                                                                        <div className="space-y-1">
-                                                                            <input 
-                                                                                type="number" 
-                                                                                min="0" 
-                                                                                max="31" 
-                                                                                value={selectedElement.style.dayIndex ?? 0}
-                                                                                onChange={(e) => updateElementStyle(selectedElement.id, { dayIndex: parseInt(e.target.value) || 0 })}
-                                                                                className="w-full text-xs p-1.5 border border-gray-200 rounded"
-                                                                            />
-                                                                            <p className="text-[9px] text-gray-400 italic font-medium">0 = Primeiro dia, 1 = Segundo dia, etc.</p>
-                                                                        </div>
-                                                                    )}
-                                                                </div>
-                                                            </div>
-                                                         )}
                                                      </div>
+                                                 </div>
+                                             )}
+
+                                             {['date_placeholder', 'day_number', 'day_name', 'month_name', 'month_number', 'year', 'holiday'].includes(selectedElement.type) && (
+                                                 <div className="pt-3 border-t border-gray-100 space-y-3">
+                                                     <div>
+                                                         <h4 className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-3">
+                                                             {config.layoutType.startsWith('weekly') && editMode === 'daily' ? 'Vínculo com o Dia' : 'Sequência do Dia'}
+                                                         </h4>
+                                                         <div className="space-y-2">
+                                                             <label className="block text-[10px] font-bold text-gray-500 uppercase">
+                                                                 {config.layoutType.startsWith('weekly') && editMode === 'daily' ? 'Dia da Semana' : 'Ordem na Página (Offset)'}
+                                                             </label>
+                                                             
+                                                             {config.layoutType.startsWith('weekly') && editMode === 'daily' ? (
+                                                                 <select 
+                                                                     value={selectedElement.style.dayIndex ?? 1} 
+                                                                     onChange={(e) => updateElementStyle(selectedElement.id, { dayIndex: parseInt(e.target.value) })} 
+                                                                     className="w-full text-xs p-1.5 border border-gray-200 rounded"
+                                                                 >
+                                                                     <option value={1}>Segunda-feira</option>
+                                                                     <option value={2}>Terça-feira</option>
+                                                                     <option value={3}>Quarta-feira</option>
+                                                                     <option value={4}>Quinta-feira</option>
+                                                                     <option value={5}>Sexta-feira</option>
+                                                                     <option value={6}>Sábado</option>
+                                                                     <option value={0}>Domingo</option>
+                                                                 </select>
+                                                             ) : (
+                                                                 <div className="space-y-1">
+                                                                     <input 
+                                                                         type="number" 
+                                                                         min="0" 
+                                                                         max="31" 
+                                                                         value={selectedElement.style.dayIndex ?? 0} 
+                                                                         onChange={(e) => updateElementStyle(selectedElement.id, { dayIndex: parseInt(e.target.value) || 0 })} 
+                                                                         className="w-full text-xs p-1.5 border border-gray-200 rounded"
+                                                                     />
+                                                                     <p className="text-[9px] text-gray-400 italic font-medium">0 = Primeiro dia, 1 = Segundo dia, etc.</p>
+                                                                 </div>
+                                                             )}
+                                                         </div>
+                                                     </div>
+
+                                                     {(selectedElement.type === 'month_name' ||
+                                                       selectedElement.type === 'month_number' ||
+                                                       (selectedElement.type === 'date_placeholder' && ['month_name', 'month_number'].includes(selectedElement.style.variant || ''))) && (
+                                                         <div className="space-y-1 pt-2 border-t border-gray-100">
+                                                             <label className="block text-[10px] font-bold text-gray-500 uppercase">Sequência do Mês (Offset)</label>
+                                                             <input
+                                                                 type="number"
+                                                                 min="-12"
+                                                                 max="24"
+                                                                 value={selectedElement.style.monthOffset ?? 0}
+                                                                 onChange={(e) => updateElementStyle(selectedElement.id, { monthOffset: parseInt(e.target.value) || 0 })}
+                                                                 className="w-full text-xs p-1.5 border border-gray-200 rounded"
+                                                             />
+                                                             <p className="text-[9px] text-gray-400 italic font-medium">0 = Mês atual, 1 = Próximo mês, 2 = +2 meses.</p>
+                                                         </div>
+                                                     )}
+
+                                                     {(selectedElement.type === 'year' ||
+                                                       (selectedElement.type === 'date_placeholder' && selectedElement.style.variant === 'year')) && (
+                                                         <div className="space-y-1 pt-2 border-t border-gray-100">
+                                                             <label className="block text-[10px] font-bold text-gray-500 uppercase">Sequência do Ano (Offset)</label>
+                                                             <input
+                                                                 type="number"
+                                                                 min="-10"
+                                                                 max="20"
+                                                                 value={selectedElement.style.yearOffset ?? 0}
+                                                                 onChange={(e) => updateElementStyle(selectedElement.id, { yearOffset: parseInt(e.target.value) || 0 })}
+                                                                 className="w-full text-xs p-1.5 border border-gray-200 rounded"
+                                                             />
+                                                             <p className="text-[9px] text-gray-400 italic font-medium">0 = Ano atual, 1 = Próximo ano, 2 = +2 anos.</p>
+                                                         </div>
+                                                     )}
                                                  </div>
                                              )}
 

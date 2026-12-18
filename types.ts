@@ -313,7 +313,8 @@ export interface LayoutElement {
     displayOn?: 'all' | 'even' | 'odd' | 'weekdays' | 'weekends' | 'custom';
     dayIndex?: number;
     customPages?: string; // Novo: Intervalo de páginas manual (ex: "1, 3, 5-10")
-    yearOffset?: number; // Novo: Offset de ano para calendários (ex: 1 para próximo ano)
+    yearOffset?: number; // Novo: Offset de ano para calendários e placeholders (ex: 1 para próximo ano)
+    monthOffset?: number; // Novo: Offset de mês para placeholders de mês (ex: 1 para próximo mês)
     imageUrl?: string; // Para elementos do tipo image
     fit?: 'cover' | 'contain' | 'fill'; // Modo de ajuste da imagem
     iconName?: string; // Nome do ícone Lucide
